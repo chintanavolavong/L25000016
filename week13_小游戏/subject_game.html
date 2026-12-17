@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>成语接龙 · 华文小助手</title>
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    padding: clamp(1rem, 5vw, 3rem) 1rem;
+    background: #f6efe3;
+    color: #2f251f;
+    font-family: "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  }
+  main {
+    width: min(100%, 35rem);
+    margin: auto;
+    padding: clamp(1.1rem, 4vw, 2rem);
+    border: 1px solid #dbc9ad;
+    border-top: 5px solid #a14135;
+    border-radius: 1rem;
+    background: #fffdf8;
+    box-shadow: 0 16px 45px #573a2320;
+  }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; }
+  h1, p { margin: 0; }
+  h1, #box { font-family: "Songti SC", SimSun, "Noto Serif CJK SC", serif; }
+  h1 { font-size: 2rem; color: #843329; }
+  .intro { margin: .65rem 0 1.2rem; }
+  #score { padding: .35rem .65rem; border-radius: .4rem; background: #f4e8d5; }
+  .idiom-card {
+    background: #f7e9cf;
+    border: 1px solid #d8bd95;
+    border-radius: .75rem;
+    padding: 1rem;
+    text-align: center;
+    margin-bottom: 1rem;
+  }
+  .label { color: #6e492f; font-size: .9rem; }
+  #box { font-weight: 700; font-size: clamp(1.6rem, 8vw, 2.75rem); overflow-wrap: anywhere; }
+  #box.arrive { animation: arrive .28s ease-out; }
+  @keyframes arrive {
+    from { transform: translateY(4px); opacity: .6; }
+    to { transform: translateY(0); opacity: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) { #box.arrive { animation: none; } }
+  label { display: block; margin-bottom: .35rem; font-weight: 600; }
+  .actions { display: flex; flex-wrap: wrap; gap: .45rem; }
+  input, button { font: inherit; border-radius: .45rem; padding: .65rem .75rem; }
+  input { flex: 1 1 11rem; min-width: 0; border: 1px solid #9d8067; }
+  button { border: 1px solid #87382e; background: #87382e; color: #fff; cursor: pointer; }
+  #hint { background: #fffdf8; color: #87382e; }
+  #feedback {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: .6rem;
+    min-height: 4rem;
+    margin-top: 1rem;
+    padding: .65rem .75rem;
+    border-radius: .5rem;
+    background: #f5f1e9;
+  }
+  #face { font-size: 1.45rem; line-height: 1.3; }
+  #tip { grid-column: 2; }
+  #face[hidden] + #tip { grid-column: 1 / -1; }
+  #feedback[data-state="success"] { background: #e8f4ea; color: #226943; }
+  #feedback[data-state="error"] { background: #faeae7; color: #892d2d; }
+  #feedback[data-state="hint"] { background: #fbf1d5; color: #645010; }
+  footer { margin-top: .85rem; }
+  #mode { font-size: .85rem; background: transparent; color: #6c4739; border-color: #b69885; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>成语接龙</h1>
+    <p id="score">得分：0</p>
+  </header>
+  <p class="intro">用上一个成语的尾字，开头接一个没用过的成语。</p>
+  <section class="idiom-card" aria-label="当前成语">
+    <p class="label">当前成语</p>
+    <div id="box">愚公移山</div>
+  </section>
+  <form id="game">
+    <label for="ans">下一条成语</label>
+    <div class="actions">
+      <input id="ans" placeholder="输入至少四个汉字" autocomplete="off">
+      <button type="submit">提交</button>
+      <button id="hint" type="button">提示</button>
+    </div>
+  </form>
+  <div id="feedback" role="status" data-state="hint">
+    <span id="face" aria-hidden="true">🤔</span>
+    <p id="tip">从「愚公移山」开始，请用「山」开头。</p>
+  </div>
+  <footer><button id="mode" type="button" aria-pressed="false">演示纯文字模式</button></footer>
+</main>
+
+<script>
+const bank = [
+  "愚公移山", "山穷水尽", "尽心尽力", "力大无穷", "穷山恶水",
+  "水到渠成", "成千上万", "万众一心", "心口如一", "一举两得",
+  "得心应手", "手到擒来", "来日方长", "长年累月", "月下老人",
+  "人山人海", "海阔天空", "空前绝后", "后来居上", "上下一心",
+  "心满意足", "足智多谋"
+];
+let last = "山";
+let score = 0;
+const used = new Set(["愚公移山"]);
+const answer = document.getElementById("ans");
+const box = document.getElementById("box");
+const tip = document.getElementById("tip");
+const feedback = document.getElementById("feedback");
+const face = document.getElementById("face");
+const mode = document.getElementById("mode");
+const expressions = { success: "😊", error: "😟", hint: "🤔" };
+const scoreLabel = document.getElementById("score");
+
+function showFeedback(type, message) {
+  tip.textContent = message;
+  feedback.dataset.state = type;
+  face.textContent = expressions[type];
+}
+
+function check() {
+  const word = answer.value.trim();
+  const characters = [...word];
+
+  // 判定顺序：空输入、短词、重复、接错。
+  if (!word) {
+    showFeedback("error", "请输入一个成语。");
+    return;
+  }
+  if (characters.length < 4) {
+    showFeedback("error", "字数太少，请输入至少四个汉字。");
+    return;
+  }
+  if (used.has(word)) {
+    showFeedback("error", "这个成语已经用过了，请换一个。");
+    return;
+  }
+  if (characters[0] !== last) {
+    showFeedback("error", "接错了！请用「" + last + "」开头。");
+    return;
+  }
+  if (!/^\p{Script=Han}+$/u.test(word)) {
+    showFeedback("error", "请只输入汉字，去掉数字、空格或标点。");
+    return;
+  }
+
+  score += 10;
+  used.add(word);
+  last = characters.at(-1);
+  box.textContent = word;
+  box.classList.remove("arrive");
+  requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add("arrive")));
+  scoreLabel.textContent = "得分：" + score;
+  showFeedback("success", "接对了！+10 分。下一个成语请用「" + last + "」开头。");
+  answer.value = "";
+}
+
+function showHint() {
+  const example = bank.find((word) => word.startsWith(last) && !used.has(word));
+  const detail = example ? " 可以试试「" + example + "」。" : " 词库暂无示例，可以自己想一个。";
+  showFeedback("hint", "请用「" + last + "」开头。" + detail);
+}
+
+document.getElementById("game").addEventListener("submit", (event) => {
+  event.preventDefault();
+  check();
+});
+document.getElementById("hint").addEventListener("click", showHint);
+// 模拟表情显示不可用，仍保留文字反馈与计分。
+mode.addEventListener("click", () => {
+  face.hidden = !face.hidden;
+  mode.setAttribute("aria-pressed", String(face.hidden));
+  mode.textContent = face.hidden ? "恢复表情模式" : "演示纯文字模式";
+});
+</script>
+</body>
+</html>
